@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>노후주택비율 & 청년인구비율 분석 대시보드</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0e1a;
+    --surface: #111827;
+    --surface2: #1a2235;
+    --border: #243050;
+    --text: #e2e8f0;
+    --text-muted: #64748b;
+    --old: #f97316;
+    --young: #22d3ee;
+    --accent: #818cf8;
+    --positive: #4ade80;
+    --negative: #fb7185;
+    --grid: rgba(255,255,255,0.04);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Noto Sans KR', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Noise overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.4;
+  }
+
+  .container { max-width: 1400px; margin: 0 auto; padding: 32px 24px; position: relative; z-index: 1; }
+
+  /* Header */
+  header {
+    margin-bottom: 40px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .header-left { }
+
+  .eyebrow {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: var(--young);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    opacity: 0.8;
+  }
+
+  h1 {
+    font-size: clamp(22px, 3vw, 36px);
+    font-weight: 900;
+    line-height: 1.1;
+    letter-spacing: -1px;
+    background: linear-gradient(135deg, var(--old) 0%, var(--accent) 50%, var(--young) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .subtitle {
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--text-muted);
+    font-weight: 300;
+  }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+    margin-top: 4px;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+
+  /* Stats row */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+
+  .stat-card.old::before { background: var(--old); }
+  .stat-card.young::before { background: var(--young); }
+  .stat-card.corr::before { background: var(--accent); }
+  .stat-card.diff::before { background: var(--positive); }
+
+  .stat-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  .stat-value {
+    font-size: 32px;
+    font-weight: 700;
+    font-family: 'IBM Plex Mono', monospace;
+    line-height: 1;
+  }
+
+  .stat-card.old .stat-value { color: var(--old); }
+  .stat-card.young .stat-value { color: var(--young); }
+  .stat-card.corr .stat-value { color: var(--accent); }
+  .stat-card.diff .stat-value { color: var(--positive); }
+
+  .stat-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  /* Tabs */
+  .tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0;
+  }
+
+  .tab-btn {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-family: 'Noto Sans KR', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 10px 20px;
+    cursor: pointer;
+    border-radius: 8px 8px 0 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+
+  .tab-btn:hover { color: var(--text); background: var(--surface2); }
+
+  .tab-btn.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    background: var(--surface);
+  }
+
+  /* Tab panels */
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* Chart container */
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    margin-bottom: 24px;
+  }
+
+  .chart-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .chart-title {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+
+  .chart-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  /* Region selector */
+  .region-selector {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+
+  .region-btn {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-family: 'Noto Sans KR', sans-serif;
+    font-size: 12px;
+    padding: 6px 14px;
+    border-radius: 100px;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+
+  .region-btn:hover { border-color: var(--accent); color: var(--text); }
+  .region-btn.active { background: var(--accent); border-color: var(--accent); color: white; }
+
+  .chart-wrap { position: relative; height: 360px; }
+
+  /* TOP10 table */
+  .table-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+
+  @media (max-width: 768px) {
+    .table-grid { grid-template-columns: 1fr; }
+  }
+
+  .rank-table { width: 100%; border-collapse: collapse; }
+
+  .rank-table thead tr {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .rank-table th {
+    font-size: 11px;
+    font-family: 'IBM Plex Mono', monospace;
+    color: var(--text-muted);
+    text-align: left;
+    padding: 8px 12px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+
+  .rank-table td {
+    padding: 10px 12px;
+    font-size: 13px;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+  }
+
+  .rank-table tbody tr { transition: background 0.15s; }
+  .rank-table tbody tr:hover { background: var(--surface2); }
+
+  .rank-num {
+    font-family: 'IBM Plex Mono', monospace;
+    font-weight: 600;
+    font-size: 14px;
+    width: 32px;
+  }
+
+  .bar-cell { width: 100px; }
+
+  .inline-bar {
+    height: 6px;
+    border-radius: 3px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .inline-bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.8s ease;
+  }
+
+  /* Scatter plot section */
+  .scatter-info {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 24px;
+    align-items: start;
+  }
+
+  /* Search filter */
+  .search-box {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 16px;
+    color: var(--text);
+    font-family: 'Noto Sans KR', sans-serif;
+    font-size: 13px;
+    width: 220px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .search-box:focus { border-color: var(--accent); }
+  .search-box::placeholder { color: var(--text-muted); }
+
+  /* Tooltip */
+  .custom-tooltip {
+    position: fixed;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 12px;
+    pointer-events: none;
+    z-index: 1000;
+    display: none;
+    max-width: 200px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+
+  .tooltip-region { font-weight: 700; margin-bottom: 6px; font-size: 13px; }
+  .tooltip-row { display: flex; justify-content: space-between; gap: 12px; margin-top: 3px; }
+  .tooltip-label { color: var(--text-muted); }
+  .tooltip-old { color: var(--old); font-family: 'IBM Plex Mono', monospace; font-weight: 600; }
+  .tooltip-young { color: var(--young); font-family: 'IBM Plex Mono', monospace; font-weight: 600; }
+
+  /* Footer */
+  footer {
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: 'IBM Plex Mono', monospace;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Animations */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .chart-card, .stat-card { animation: fadeUp 0.5s ease both; }
+  .stat-card:nth-child(1) { animation-delay: 0.05s; }
+  .stat-card:nth-child(2) { animation-delay: 0.1s; }
+  .stat-card:nth-child(3) { animation-delay: 0.15s; }
+  .stat-card:nth-child(4) { animation-delay: 0.2s; }
+
+  .highlight-badge {
+    display: inline-block;
+    font-size: 10px;
+    font-family: 'IBM Plex Mono', monospace;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+
+  .badge-old { background: rgba(249,115,22,0.2); color: var(--old); }
+  .badge-young { background: rgba(34,211,238,0.2); color: var(--young); }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="header-left">
+      <div class="eyebrow">주거환경 · 인구구조 분석</div>
+      <h1>노후주택비율 &amp; 청년인구비율</h1>
+      <div class="subtitle">전국 246개 행정구역 데이터 시각화 대시보드</div>
+    </div>
+    <div class="legend">
+      <div class="legend-item">
+        <div class="legend-dot" style="background:var(--old)"></div>
+        <span>노후주택비율</span>
+      </div>
+      <div class="legend-item">
+        <div class="legend-dot" style="background:var(--young)"></div>
+        <span>청년인구비율</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Stats -->
+  <div class="stats-row">
+    <div class="stat-card old">
+      <div class="stat-label">전국 평균 노후주택비율</div>
+      <div class="stat-value" id="avgOld">—</div>
+      <div class="stat-sub">전국 평균 기준</div>
+    </div>
+    <div class="stat-card young">
+      <div class="stat-label">전국 평균 청년인구비율</div>
+      <div class="stat-value" id="avgYoung">—</div>
+      <div class="stat-sub">전국 평균 기준</div>
+    </div>
+    <div class="stat-card corr">
+      <div class="stat-label">두 변수 간 상관계수</div>
+      <div class="stat-value" id="corrVal">—</div>
+      <div class="stat-sub">음의 상관관계</div>
+    </div>
+    <div class="stat-card diff">
+      <div class="stat-label">총 행정구역 수</div>
+      <div class="stat-value" id="totalRegions">—</div>
+      <div class="stat-sub">소계 및 전국 제외</div>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('region')">🗺️ 지역별 비교</button>
+    <button class="tab-btn" onclick="switchTab('top10')">🏆 TOP 10 순위</button>
+    <button class="tab-btn" onclick="switchTab('scatter')">🔵 상관관계 분석</button>
+    <button class="tab-btn" onclick="switchTab('overview')">📊 전국 광역시·도 비교</button>
+  </div>
+
+  <!-- Tab: Region -->
+  <div id="tab-region" class="tab-panel active">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">지역별 노후주택비율 &amp; 청년인구비율 비교</div>
+          <div class="chart-desc">광역시·도를 선택하면 해당 지역의 구·군별 현황을 확인할 수 있습니다</div>
+        </div>
+        <input type="text" class="search-box" placeholder="지역 검색..." id="regionSearch" oninput="filterRegion()">
+      </div>
+      <div class="region-selector" id="regionBtns"></div>
+      <div class="chart-wrap">
+        <canvas id="regionChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab: TOP10 -->
+  <div id="tab-top10" class="tab-panel">
+    <div class="table-grid">
+      <div class="chart-card">
+        <div class="chart-header">
+          <div>
+            <div class="chart-title">노후주택 집중 지역 TOP 10</div>
+            <div class="chart-desc">노후주택비율 - 청년인구비율 차이 기준 <span class="highlight-badge badge-old">노후주택↑</span></div>
+          </div>
+        </div>
+        <table class="rank-table" id="oldTop10Table"></table>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header">
+          <div>
+            <div class="chart-title">청년인구 집중 지역 TOP 10</div>
+            <div class="chart-desc">청년인구비율 - 노후주택비율 차이 기준 <span class="highlight-badge badge-young">청년인구↑</span></div>
+          </div>
+        </div>
+        <table class="rank-table" id="youngTop10Table"></table>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">TOP 10 지역 시각화 비교</div>
+          <div class="chart-desc">노후주택비율 &amp; 청년인구비율 동시 표시</div>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="region-btn active" onclick="switchTop10Chart('old', this)">노후주택 TOP10</button>
+          <button class="region-btn" onclick="switchTop10Chart('young', this)">청년인구 TOP10</button>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="top10Chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab: Scatter -->
+  <div id="tab-scatter" class="tab-panel">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">노후주택비율 vs 청년인구비율 산점도</div>
+          <div class="chart-desc">각 점은 하나의 행정구역을 나타냅니다. 추세선은 음의 상관관계를 시각화합니다.</div>
+        </div>
+      </div>
+      <div class="chart-wrap" style="height:450px">
+        <canvas id="scatterChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab: Overview -->
+  <div id="tab-overview" class="tab-panel">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">광역시·도별 평균 비교 (소계 기준)</div>
+          <div class="chart-desc">17개 광역시·도의 노후주택비율과 청년인구비율 평균값 비교</div>
+        </div>
+      </div>
+      <div class="chart-wrap" style="height:420px">
+        <canvas id="overviewChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">광역시·도별 격차 분석</div>
+          <div class="chart-desc">노후주택비율에서 청년인구비율을 뺀 값 (양수: 노후화 심각, 음수: 청년 집중)</div>
+        </div>
+      </div>
+      <div class="chart-wrap" style="height:360px">
+        <canvas id="gapChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <span>데이터: 전국 246개 행정구역 | 노후주택비율 · 청년인구비율</span>
+    <span>분석: 장은담 | 시각화: Claude AI</span>
+  </footer>
+</div>
+
+<div class="custom-tooltip" id="tooltip">
+  <div class="tooltip-region" id="tt-region"></div>
+  <div class="tooltip-row"><span class="tooltip-label">노후주택비율</span><span class="tooltip-old" id="tt-old"></span></div>
+  <div class="tooltip-row"><span class="tooltip-label">청년인구비율</span><span class="tooltip-young" id="tt-young"></span></div>
+</div>
+
+<script>
+// ============ DATA ============
+const rawData = [
+{"region":"전국","old":28,"young":26.5},
+{"region":"서울특별시소계","old":28.3,"young":31},
+{"region":"서울특별시종로구","old":35.4,"young":34.3},
+{"region":"서울특별시중구","old":22,"young":35.5},
+{"region":"서울특별시용산구","old":33.3,"young":33.3},
+{"region":"서울특별시성동구","old":22.9,"young":33.3},
+{"region":"서울특별시광진구","old":25.7,"young":36.6},
+{"region":"서울특별시동대문구","old":22.2,"young":35.6},
+{"region":"서울특별시중랑구","old":22.7,"young":28.9},
+{"region":"서울특별시성북구","old":19.9,"young":31.9},
+{"region":"서울특별시강북구","old":36.7,"young":26.6},
+{"region":"서울특별시도봉구","old":43.6,"young":25.1},
+{"region":"서울특별시노원구","old":53,"young":27.3},
+{"region":"서울특별시은평구","old":20.8,"young":27.8},
+{"region":"서울특별시서대문구","old":25.7,"young":34.9},
+{"region":"서울특별시마포구","old":21.4,"young":35.8},
+{"region":"서울특별시양천구","old":36.8,"young":24.2},
+{"region":"서울특별시강서구","old":24.5,"young":31.5},
+{"region":"서울특별시구로구","old":24.6,"young":27.9},
+{"region":"서울특별시금천구","old":25.5,"young":31.5},
+{"region":"서울특별시영등포구","old":31.6,"young":33.5},
+{"region":"서울특별시동작구","old":27.4,"young":35},
+{"region":"서울특별시관악구","old":27.9,"young":42.4},
+{"region":"서울특별시서초구","old":22.5,"young":26.5},
+{"region":"서울특별시강남구","old":32.9,"young":27},
+{"region":"서울특별시송파구","old":25.9,"young":29.2},
+{"region":"서울특별시강동구","old":18,"young":27.4},
+{"region":"부산광역시소계","old":32.1,"young":24.6},
+{"region":"부산광역시중구","old":46,"young":28.2},
+{"region":"부산광역시서구","old":38.4,"young":23.7},
+{"region":"부산광역시동구","old":46.6,"young":23.9},
+{"region":"부산광역시영도구","old":57.8,"young":21.9},
+{"region":"부산광역시부산진구","old":30.6,"young":29.1},
+{"region":"부산광역시동래구","old":27.9,"young":22},
+{"region":"부산광역시남구","old":27.7,"young":26.9},
+{"region":"부산광역시북구","old":30.8,"young":23.2},
+{"region":"부산광역시해운대구","old":24.3,"young":21.4},
+{"region":"부산광역시사하구","old":43.5,"young":23.3},
+{"region":"부산광역시금정구","old":33.8,"young":26.4},
+{"region":"부산광역시강서구","old":8.2,"young":26.4},
+{"region":"부산광역시연제구","old":29,"young":24.3},
+{"region":"부산광역시수영구","old":32.4,"young":26.2},
+{"region":"부산광역시사상구","old":48.8,"young":26.7},
+{"region":"부산광역시기장군","old":12,"young":21.8},
+{"region":"대구광역시소계","old":29.4,"young":24.8},
+{"region":"대구광역시중구","old":25.4,"young":32.2},
+{"region":"대구광역시동구","old":27.3,"young":23.9},
+{"region":"대구광역시서구","old":47.6,"young":22.6},
+{"region":"대구광역시남구","old":52,"young":25.7},
+{"region":"대구광역시북구","old":23.7,"young":27},
+{"region":"대구광역시수성구","old":34.5,"young":21.3},
+{"region":"대구광역시달서구","old":29.4,"young":25.8},
+{"region":"대구광역시달성군","old":12.6,"young":24.7},
+{"region":"대구광역시군위군","old":53.1,"young":11.2},
+{"region":"인천광역시소계","old":30.1,"young":26.9},
+{"region":"인천광역시중구","old":16.3,"young":29.3},
+{"region":"인천광역시동구","old":36.8,"young":21.7},
+{"region":"인천광역시연수구","old":30.5,"young":28},
+{"region":"인천광역시남동구","old":31.3,"young":25.5},
+{"region":"인천광역시부평구","old":36.7,"young":27.3},
+{"region":"인천광역시계양구","old":40.3,"young":26.1},
+{"region":"인천광역시서구","old":18.4,"young":27.8},
+{"region":"인천광역시미추홀구","old":34.2,"young":28.2},
+{"region":"인천광역시강화군","old":34,"young":14},
+{"region":"인천광역시옹진군","old":23.4,"young":21.8},
+{"region":"광주광역시소계","old":28.9,"young":27.1},
+{"region":"광주광역시동구","old":33.3,"young":30.2},
+{"region":"광주광역시서구","old":27.8,"young":26.3},
+{"region":"광주광역시남구","old":38.2,"young":23.3},
+{"region":"광주광역시북구","old":36,"young":27.3},
+{"region":"광주광역시광산구","old":15.3,"young":28.7},
+{"region":"대전광역시소계","old":36.5,"young":29.3},
+{"region":"대전광역시동구","old":40.8,"young":29.1},
+{"region":"대전광역시중구","old":45.5,"young":23.3},
+{"region":"대전광역시서구","old":42.7,"young":29.9},
+{"region":"대전광역시유성구","old":13.7,"young":33.6},
+{"region":"대전광역시대덕구","old":49.9,"young":26},
+{"region":"울산광역시소계","old":29.5,"young":24.5},
+{"region":"울산광역시중구","old":37.5,"young":22.1},
+{"region":"울산광역시남구","old":32.8,"young":26.4},
+{"region":"울산광역시동구","old":43.7,"young":25.2},
+{"region":"울산광역시북구","old":14.1,"young":24.8},
+{"region":"울산광역시울주군","old":23.6,"young":23.5},
+{"region":"세종특별자치시","old":7.5,"young":27},
+{"region":"경기도소계","old":17.9,"young":27.3},
+{"region":"경기도수원시","old":18.9,"young":31},
+{"region":"경기도성남시","old":35.9,"young":27.7},
+{"region":"경기도의정부시","old":18,"young":26.2},
+{"region":"경기도안양시","old":38.1,"young":27.5},
+{"region":"경기도부천시","old":31.4,"young":26.5},
+{"region":"경기도광명시","old":41.3,"young":25.1},
+{"region":"경기도평택시","old":16.8,"young":30.1},
+{"region":"경기도동두천시","old":24.7,"young":22.4},
+{"region":"경기도안산시","old":24.2,"young":29.5},
+{"region":"경기도고양시","old":18.6,"young":25.7},
+{"region":"경기도과천시","old":17.9,"young":26.4},
+{"region":"경기도구리시","old":21.5,"young":25.4},
+{"region":"경기도남양주시","old":10.7,"young":23.3},
+{"region":"경기도오산시","old":9.8,"young":28.8},
+{"region":"경기도시흥시","old":8.5,"young":28.4},
+{"region":"경기도군포시","old":45.8,"young":26.5},
+{"region":"경기도의왕시","old":18.9,"young":26.8},
+{"region":"경기도하남시","old":7,"young":26.2},
+{"region":"경기도용인시","old":5.8,"young":26.4},
+{"region":"경기도파주시","old":10.1,"young":26.6},
+{"region":"경기도이천시","old":23.2,"young":29.6},
+{"region":"경기도안성시","old":19.4,"young":28.7},
+{"region":"경기도김포시","old":4.7,"young":25.8},
+{"region":"경기도화성시","old":5,"young":30.8},
+{"region":"경기도광주시","old":4.5,"young":25.6},
+{"region":"경기도양주시","old":7.3,"young":26.3},
+{"region":"경기도포천시","old":24.3,"young":27.6},
+{"region":"경기도여주시","old":25.3,"young":22.8},
+{"region":"경기도연천군","old":38.1,"young":21.5},
+{"region":"경기도가평군","old":24.3,"young":18.3},
+{"region":"경기도양평군","old":17.2,"young":16.9},
+{"region":"강원특별자치도소계","old":32.4,"young":22.9},
+{"region":"강원특별자치도춘천시","old":27.6,"young":27.9},
+{"region":"강원특별자치도원주시","old":22.9,"young":26.2},
+{"region":"강원특별자치도강릉시","old":37.4,"young":23.4},
+{"region":"강원특별자치도동해시","old":38.6,"young":18.5},
+{"region":"강원특별자치도태백시","old":51,"young":14.3},
+{"region":"강원특별자치도속초시","old":34.7,"young":20.8},
+{"region":"강원특별자치도삼척시","old":44,"young":22},
+{"region":"강원특별자치도홍천군","old":29.9,"young":17.7},
+{"region":"강원특별자치도횡성군","old":26.8,"young":15.8},
+{"region":"강원특별자치도영월군","old":43.3,"young":13.8},
+{"region":"강원특별자치도평창군","old":24.3,"young":14.7},
+{"region":"강원특별자치도정선군","old":48.1,"young":13.5},
+{"region":"강원특별자치도철원군","old":39.4,"young":22.2},
+{"region":"강원특별자치도화천군","old":37.4,"young":24},
+{"region":"강원특별자치도양구군","old":37.3,"young":22.6},
+{"region":"강원특별자치도인제군","old":30.2,"young":25.2},
+{"region":"강원특별자치도고성군","old":41.1,"young":22.6},
+{"region":"강원특별자치도양양군","old":29.6,"young":15.4},
+{"region":"충청북도소계","old":30.9,"young":26},
+{"region":"충청북도충주시","old":35.6,"young":25},
+{"region":"충청북도제천시","old":39,"young":22.2},
+{"region":"충청북도청주시","old":26.2,"young":28.9},
+{"region":"충청북도보은군","old":49.4,"young":13},
+{"region":"충청북도옥천군","old":44.6,"young":15.5},
+{"region":"충청북도영동군","old":44.4,"young":15.9},
+{"region":"충청북도진천군","old":19.7,"young":26.8},
+{"region":"충청북도괴산군","old":40,"young":17.2},
+{"region":"충청북도음성군","old":25.6,"young":27.7},
+{"region":"충청북도단양군","old":51.3,"young":12.9},
+{"region":"충청북도증평군","old":30.3,"young":25.4},
+{"region":"충청남도소계","old":25.7,"young":25.7},
+{"region":"충청남도천안시","old":16.8,"young":31.2},
+{"region":"충청남도공주시","old":40.3,"young":22.7},
+{"region":"충청남도보령시","old":37.9,"young":19.8},
+{"region":"충청남도아산시","old":12.6,"young":30.1},
+{"region":"충청남도서산시","old":26.1,"young":22.8},
+{"region":"충청남도논산시","old":43.8,"young":21.7},
+{"region":"충청남도계룡시","old":10.6,"young":21.2},
+{"region":"충청남도당진시","old":19.8,"young":23.1},
+{"region":"충청남도금산군","old":42.1,"young":20.3},
+{"region":"충청남도부여군","old":53.8,"young":15.6},
+{"region":"충청남도서천군","old":49.7,"young":15.1},
+{"region":"충청남도청양군","old":46.3,"young":17.2},
+{"region":"충청남도홍성군","old":27.4,"young":22.3},
+{"region":"충청남도예산군","old":37.1,"young":18.6},
+{"region":"충청남도태안군","old":32.2,"young":17.6},
+{"region":"전북특별자치도소계","old":36.3,"young":23.1},
+{"region":"전북특별자치도전주시","old":28.5,"young":26.9},
+{"region":"전북특별자치도군산시","old":35.7,"young":23.1},
+{"region":"전북특별자치도익산시","old":40.1,"young":24.4},
+{"region":"전북특별자치도정읍시","old":44.2,"young":18.2},
+{"region":"전북특별자치도남원시","old":40.4,"young":15.8},
+{"region":"전북특별자치도김제시","old":51.7,"young":18.8},
+{"region":"전북특별자치도완주군","old":21.7,"young":25.1},
+{"region":"전북특별자치도진안군","old":35.5,"young":13.9},
+{"region":"전북특별자치도무주군","old":41.5,"young":14.8},
+{"region":"전북특별자치도장수군","old":37,"young":13.5},
+{"region":"전북특별자치도임실군","old":50.5,"young":15.2},
+{"region":"전북특별자치도순창군","old":47.4,"young":14},
+{"region":"전북특별자치도고창군","old":51.3,"young":15.7},
+{"region":"전북특별자치도부안군","old":49.6,"young":14.8},
+{"region":"전라남도소계","old":42.8,"young":21.1},
+{"region":"전라남도목포시","old":36.1,"young":22.5},
+{"region":"전라남도여수시","old":44.7,"young":22.5},
+{"region":"전라남도순천시","old":35.6,"young":24.1},
+{"region":"전라남도나주시","old":33.2,"young":24.8},
+{"region":"전라남도광양시","old":34.5,"young":23.8},
+{"region":"전라남도담양군","old":43.9,"young":17.1},
+{"region":"전라남도곡성군","old":50.2,"young":15.9},
+{"region":"전라남도구례군","old":45.5,"young":11.6},
+{"region":"전라남도고흥군","old":58.2,"young":12.9},
+{"region":"전라남도보성군","old":56.6,"young":13.6},
+{"region":"전라남도화순군","old":34.7,"young":18.2},
+{"region":"전라남도장흥군","old":52.7,"young":14.6},
+{"region":"전라남도강진군","old":57.2,"young":14.4},
+{"region":"전라남도해남군","old":56,"young":15.6},
+{"region":"전라남도영암군","old":35.1,"young":26},
+{"region":"전라남도무안군","old":31.8,"young":25.2},
+{"region":"전라남도함평군","old":57.3,"young":15},
+{"region":"전라남도영광군","old":48.5,"young":18.3},
+{"region":"전라남도장성군","old":45.2,"young":17.3},
+{"region":"전라남도완도군","old":59.8,"young":20.5},
+{"region":"전라남도진도군","old":62.9,"young":19.8},
+{"region":"전라남도신안군","old":69.3,"young":14.5},
+{"region":"경상북도소계","old":37.7,"young":22.3},
+{"region":"경상북도포항시","old":37.2,"young":22.1},
+{"region":"경상북도경주시","old":39.2,"young":22.4},
+{"region":"경상북도김천시","old":37.4,"young":20.8},
+{"region":"경상북도안동시","old":43.4,"young":21.4},
+{"region":"경상북도구미시","old":24.5,"young":27.6},
+{"region":"경상북도영주시","old":48.4,"young":17.8},
+{"region":"경상북도영천시","old":42.5,"young":19.2},
+{"region":"경상북도상주시","old":50.3,"young":16.4},
+{"region":"경상북도문경시","old":47.9,"young":14.9},
+{"region":"경상북도경산시","old":21.8,"young":32.3},
+{"region":"경상북도의성군","old":60.7,"young":11.2},
+{"region":"경상북도청송군","old":55.1,"young":12.6},
+{"region":"경상북도영양군","old":52.1,"young":11.5},
+{"region":"경상북도영덕군","old":56.2,"young":13.3},
+{"region":"경상북도청도군","old":43.7,"young":12.9},
+{"region":"경상북도고령군","old":40.2,"young":18.1},
+{"region":"경상북도성주군","old":44.2,"young":16.6},
+{"region":"경상북도칠곡군","old":28.9,"young":21.9},
+{"region":"경상북도예천군","old":38.9,"young":16.1},
+{"region":"경상북도봉화군","old":52.9,"young":10.6},
+{"region":"경상북도울진군","old":50.3,"young":18},
+{"region":"경상북도울릉군","old":67.9,"young":17.6},
+{"region":"경상남도소계","old":32.3,"young":22.3},
+{"region":"경상남도진주시","old":35.8,"young":25.8},
+{"region":"경상남도통영시","old":40,"young":18.2},
+{"region":"경상남도사천시","old":36.4,"young":19.8},
+{"region":"경상남도김해시","old":16.7,"young":25.3},
+{"region":"경상남도밀양시","old":40.8,"young":18.8},
+{"region":"경상남도거제시","old":22.2,"young":22},
+{"region":"경상남도양산시","old":18,"young":23.4},
+{"region":"경상남도창원시","old":36.3,"young":23.7},
+{"region":"경상남도의령군","old":53.6,"young":14},
+{"region":"경상남도함안군","old":40.1,"young":19},
+{"region":"경상남도창녕군","old":47.3,"young":16.4},
+{"region":"경상남도고성군","old":46.3,"young":14.3},
+{"region":"경상남도남해군","old":53.2,"young":13},
+{"region":"경상남도하동군","old":49.6,"young":11.8},
+{"region":"경상남도산청군","old":41.2,"young":12.1},
+{"region":"경상남도함양군","old":42.1,"young":12.3},
+{"region":"경상남도거창군","old":45.6,"young":16.6},
+{"region":"경상남도합천군","old":57,"young":11.8},
+{"region":"제주특별자치도소계","old":29,"young":24},
+{"region":"제주특별자치도제주시","old":28.3,"young":25.2},
+{"region":"제주특별자치도서귀포시","old":30.8,"young":20.7}
+];
+
+// ============ HELPERS ============
+const isSubtotal = r => r.region.includes('소계') || r.region === '전국';
+const mainData = rawData.filter(r => !isSubtotal(r));
+
+const regionGroups = {
+  '서울특별시': '서울',
+  '부산광역시': '부산',
+  '대구광역시': '대구',
+  '인천광역시': '인천',
+  '광주광역시': '광주',
+  '대전광역시': '대전',
+  '울산광역시': '울산',
+  '세종특별자치시': '세종',
+  '경기도': '경기',
+  '강원특별자치도': '강원',
+  '충청북도': '충북',
+  '충청남도': '충남',
+  '전북특별자치도': '전북',
+  '전라남도': '전남',
+  '경상북도': '경북',
+  '경상남도': '경남',
+  '제주특별자치도': '제주'
+};
+
+function getGroup(region) {
+  for (const [k, v] of Object.entries(regionGroups)) {
+    if (region.startsWith(k)) return v;
+  }
+  return null;
+}
+
+function shortName(region) {
+  for (const k of Object.keys(regionGroups)) {
+    if (region.startsWith(k)) return region.slice(k.length);
+  }
+  return region;
+}
+
+// Compute stats
+const allOld = mainData.map(d => d.old);
+const allYoung = mainData.map(d => d.young);
+const avgOld = (allOld.reduce((a,b)=>a+b,0)/allOld.length).toFixed(1);
+const avgYoung = (allYoung.reduce((a,b)=>a+b,0)/allYoung.length).toFixed(1);
+
+function pearson(xs, ys) {
+  const n = xs.length;
+  const mx = xs.reduce((a,b)=>a+b,0)/n;
+  const my = ys.reduce((a,b)=>a+b,0)/n;
+  const num = xs.reduce((s,x,i)=>s+(x-mx)*(ys[i]-my),0);
+  const dx = Math.sqrt(xs.reduce((s,x)=>s+(x-mx)**2,0));
+  const dy = Math.sqrt(ys.reduce((s,y)=>s+(y-my)**2,0));
+  return (num/(dx*dy)).toFixed(3);
+}
+const corr = pearson(allOld, allYoung);
+
+document.getElementById('avgOld').textContent = avgOld + '%';
+document.getElementById('avgYoung').textContent = avgYoung + '%';
+document.getElementById('corrVal').textContent = corr;
+document.getElementById('totalRegions').textContent = mainData.length + '개';
+
+// ============ TABS ============
+function switchTab(id) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  event.target.classList.add('active');
+}
+
+// ============ REGION CHART ============
+let regionChart = null;
+let currentGroup = '서울';
+let filteredLabels = null;
+
+const regionBtnsEl = document.getElementById('regionBtns');
+Object.entries(regionGroups).forEach(([k, v]) => {
+  const btn = document.createElement('button');
+  btn.className = 'region-btn' + (v === '서울' ? ' active' : '');
+  btn.textContent = v;
+  btn.onclick = () => {
+    document.querySelectorAll('.region-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentGroup = v;
+    document.getElementById('regionSearch').value = '';
+    filteredLabels = null;
+    renderRegionChart();
+  };
+  regionBtnsEl.appendChild(btn);
+});
+
+function getRegionData(group) {
+  const key = Object.entries(regionGroups).find(([k,v]) => v === group)?.[0];
+  if (!key) return [];
+  if (group === '세종') return rawData.filter(r => r.region === '세종특별자치시');
+  return rawData.filter(r => r.region.startsWith(key) && !isSubtotal(r));
+}
+
+function renderRegionChart(labels = null) {
+  const data = getRegionData(currentGroup);
+  const filtered = labels ? data.filter(d => shortName(d.region).includes(labels)) : data;
+  const lbs = filtered.map(d => shortName(d.region) || d.region);
+
+  if (regionChart) regionChart.destroy();
+  const ctx = document.getElementById('regionChart').getContext('2d');
+  regionChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: lbs,
+      datasets: [
+        {
+          label: '노후주택비율',
+          data: filtered.map(d => d.old),
+          borderColor: '#f97316',
+          backgroundColor: 'rgba(249,115,22,0.1)',
+          pointBackgroundColor: '#f97316',
+          pointBorderColor: '#0a0e1a',
+          pointBorderWidth: 2,
+          pointRadius: 6,
+          fill: true,
+          tension: 0.3,
+        },
+        {
+          label: '청년인구비율',
+          data: filtered.map(d => d.young),
+          borderColor: '#22d3ee',
+          backgroundColor: 'rgba(34,211,238,0.08)',
+          pointBackgroundColor: '#22d3ee',
+          pointBorderColor: '#0a0e1a',
+          pointBorderWidth: 2,
+          pointRadius: 6,
+          fill: true,
+          tension: 0.3,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          labels: { color: '#94a3b8', font: { family: 'Noto Sans KR', size: 12 }, padding: 20 }
+        },
+        tooltip: {
+          backgroundColor: '#111827',
+          borderColor: '#243050',
+          borderWidth: 1,
+          titleColor: '#e2e8f0',
+          bodyColor: '#94a3b8',
+          padding: 12,
+          callbacks: {
+            label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y}%`
+          }
+        }
+      },
+      scales: {
+        x: {
+          ticks: { color: '#64748b', font: { family: 'Noto Sans KR', size: 11 }, maxRotation: 45 },
+          grid: { color: 'rgba(255,255,255,0.04)' }
+        },
+        y: {
+          ticks: { color: '#64748b', font: { family: 'IBM Plex Mono', size: 11 }, callback: v => v + '%' },
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          min: 0, max: 75
+        }
+      }
+    }
+  });
+}
+
+function filterRegion() {
+  const q = document.getElementById('regionSearch').value.trim();
+  renderRegionChart(q || null);
+}
+
+renderRegionChart();
+
+// ============ TOP10 ============
+const withOldDiff = mainData.map(d => ({...d, diff: d.old - d.young})).sort((a,b) => b.diff - a.diff);
+const withYoungDiff = mainData.map(d => ({...d, diff: d.young - d.old})).sort((a,b) => b.diff - a.diff);
+const oldTop10 = withOldDiff.slice(0, 10);
+const youngTop10 = withYoungDiff.slice(0, 10);
+
+function renderTable(data, tableId, color, mainKey, subKey) {
+  const table = document.getElementById(tableId);
+  const maxDiff = Math.max(...data.map(d => d.diff));
+  table.innerHTML = `
+    <thead><tr>
+      <th style="width:32px">#</th>
+      <th>행정구역</th>
+      <th style="text-align:right">${mainKey==='old'?'노후주택':'청년인구'}</th>
+      <th style="text-align:right">차이</th>
+      <th style="width:80px">비율</th>
+    </tr></thead>
+    <tbody>
+    ${data.map((d,i) => `
+      <tr>
+        <td class="rank-num" style="color:${color};opacity:${1-i*0.07}">${i+1}</td>
+        <td>${d.region.replace(/서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원특별자치도|충청북도|충청남도|전북특별자치도|전라남도|경상북도|경상남도|제주특별자치도/g,'').trim() || d.region}</td>
+        <td style="text-align:right;font-family:'IBM Plex Mono',monospace;color:${color}">${d[mainKey==='old'?'old':'young']}%</td>
+        <td style="text-align:right;font-family:'IBM Plex Mono',monospace;color:${color};font-weight:700">+${d.diff.toFixed(1)}%</td>
+        <td class="bar-cell">
+          <div class="inline-bar" style="background:rgba(255,255,255,0.05)">
+            <div class="inline-bar-fill" style="width:${(d.diff/maxDiff*100).toFixed(1)}%;background:${color}"></div>
+          </div>
+        </td>
+      </tr>
+    `).join('')}
+    </tbody>
+  `;
+}
+
+renderTable(oldTop10, 'oldTop10Table', '#f97316', 'old', 'young');
+renderTable(youngTop10, 'youngTop10Table', '#22d3ee', 'young', 'old');
+
+let top10Chart = null;
+function renderTop10Chart(type) {
+  const data = type === 'old' ? oldTop10 : youngTop10;
+  const color = type === 'old' ? '#f97316' : '#22d3ee';
+  const labels = data.map(d => (shortName(d.region) || d.region).replace(/서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|경기도|강원특별자치도|충청북도|충청남도|전북특별자치도|전라남도|경상북도|경상남도|제주특별자치도/g,'').trim() || d.region);
+  
+  if (top10Chart) top10Chart.destroy();
+  const ctx = document.getElementById('top10Chart').getContext('2d');
+  top10Chart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: '노후주택비율',
+          data: data.map(d => d.old),
+          backgroundColor: 'rgba(249,115,22,0.75)',
+          borderColor: '#f97316',
+          borderWidth: 1,
+          borderRadius: 6,
+        },
+        {
+          label: '청년인구비율',
+          data: data.map(d => d.young),
+          backgroundColor: 'rgba(34,211,238,0.75)',
+          borderColor: '#22d3ee',
+          borderWidth: 1,
+          borderRadius: 6,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#94a3b8', font: { family: 'Noto Sans KR', size: 12 }, padding: 20 } },
+        tooltip: {
+          backgroundColor: '#111827',
+          borderColor: '#243050',
+          borderWidth: 1,
+          titleColor: '#e2e8f0',
+          bodyColor: '#94a3b8',
+          padding: 12,
+          callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y}%` }
+        }
+      },
+      scales: {
+        x: {
+          ticks: { color: '#64748b', font: { family: 'Noto Sans KR', size: 11 } },
+          grid: { color: 'rgba(255,255,255,0.04)' }
+        },
+        y: {
+          ticks: { color: '#64748b', font: { family: 'IBM Plex Mono', size: 11 }, callback: v => v + '%' },
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          min: 0, max: 80
+        }
+      }
+    }
+  });
+}
+
+function switchTop10Chart(type, btn) {
+  document.querySelectorAll('#tab-top10 .region-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderTop10Chart(type);
+}
+
+renderTop10Chart('old');
+
+// ============ SCATTER ============
+let scatterChart = null;
+
+function renderScatter() {
+  const data = mainData.map(d => ({
+    x: d.old,
+    y: d.young,
+    label: d.region
+  }));
+
+  // Compute regression line
+  const xs = data.map(d => d.x);
+  const ys = data.map(d => d.y);
+  const n = xs.length;
+  const mx = xs.reduce((a,b)=>a+b,0)/n;
+  const my = ys.reduce((a,b)=>a+b,0)/n;
+  const slope = xs.reduce((s,x,i)=>s+(x-mx)*(ys[i]-my),0) / xs.reduce((s,x)=>s+(x-mx)**2,0);
+  const intercept = my - slope * mx;
+
+  const xmin = Math.min(...xs) - 2;
+  const xmax = Math.max(...xs) + 2;
+  const trendData = [
+    {x: xmin, y: slope * xmin + intercept},
+    {x: xmax, y: slope * xmax + intercept}
+  ];
+
+  if (scatterChart) scatterChart.destroy();
+  const ctx = document.getElementById('scatterChart').getContext('2d');
+  scatterChart = new Chart(ctx, {
+    type: 'scatter',
+    data: {
+      datasets: [
+        {
+          label: '행정구역',
+          data,
+          backgroundColor: (ctx) => {
+            const pt = ctx.raw;
+            if (!pt) return 'rgba(129,140,248,0.6)';
+            const diff = pt.x - pt.y;
+            if (diff > 10) return 'rgba(249,115,22,0.7)';
+            if (diff < -10) return 'rgba(34,211,238,0.7)';
+            return 'rgba(129,140,248,0.5)';
+          },
+          pointRadius: 5,
+          pointHoverRadius: 8,
+        },
+        {
+          label: '추세선',
+          data: trendData,
+          type: 'line',
+          borderColor: 'rgba(251,113,133,0.7)',
+          borderWidth: 2,
+          borderDash: [6, 4],
+          pointRadius: 0,
+          fill: false,
+          tension: 0,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          labels: { color: '#94a3b8', font: { family: 'Noto Sans KR', size: 12 }, padding: 20 },
+          filter: item => item.datasetIndex === 1
+        },
+        tooltip: {
+          backgroundColor: '#111827',
+          borderColor: '#243050',
+          borderWidth: 1,
+          titleColor: '#e2e8f0',
+          bodyColor: '#94a3b8',
+          padding: 12,
+          filter: item => item.datasetIndex === 0,
+          callbacks: {
+            title: items => items[0]?.raw?.label || '',
+            label: ctx => [` 노후주택비율: ${ctx.raw.x}%`, ` 청년인구비율: ${ctx.raw.y}%`, ` 차이: ${(ctx.raw.x - ctx.raw.y).toFixed(1)}%p`]
+          }
+        }
+      },
+      scales: {
+        x: {
+          title: { display: true, text: '노후주택비율 (%)', color: '#64748b', font: { family: 'Noto Sans KR', size: 12 } },
+          ticks: { color: '#64748b', font: { family: 'IBM Plex Mono', size: 11 }, callback: v => v + '%' },
+          grid: { color: 'rgba(255,255,255,0.04)' }
+        },
+        y: {
+          title: { display: true, text: '청년인구비율 (%)', color: '#64748b', font: { family: 'Noto Sans KR', size: 12 } },
+          ticks: { color: '#64748b', font: { family: 'IBM Plex Mono', size: 11 }, callback: v => v + '%' },
+          grid: { color: 'rgba(255,255,255,0.04)' }
+        }
+      }
+    }
+  });
+}
+
+renderScatter();
+
+// ============ OVERVIEW ============
+const subtotals = rawData.filter(r => r.region.includes('소계') || r.region === '세종특별자치시');
+const overviewLabels = subtotals.map(d => {
+  for (const [k, v] of Object.entries(regionGroups)) {
+    if (d.region.startsWith(k)) return v;
+  }
+  return d.region;
+});
+
+let overviewChart = null, gapChart = null;
+
+function renderOverview() {
+  const ctx = document.getElementById('overviewChart').getContext('2d');
+  overviewChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: overviewLabels,
+      datasets: [
+        {
+          label: '노후주택비율',
+          data: subtotals.map(d => d.old),
+          backgroundColor: 'rgba(249,115,22,0.75)',
+          borderColor: '#f97316',
+          borderWidth: 1,
+          borderRadius: 6,
+        },
+        {
+          label: '청년인구비율',
+          data: subtotals.map(d => d.young),
+          backgroundColor: 'rgba(34,211,238,0.75)',
+          borderColor: '#22d3ee',
+          borderWidth: 1,
+          borderRadius: 6,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#94a3b8', font: { family: 'Noto Sans KR', size: 12 }, padding: 20 } },
+        tooltip: {
+          backgroundColor: '#111827', borderColor: '#243050', borderWidth: 1,
+          titleColor: '#e2e8f0', bodyColor: '#94a3b8', padding: 12,
+          callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y}%` }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#64748b', font: { family: 'Noto Sans KR', size: 11 } }, grid: { color: 'rgba(255,255,255,0.04)' } },
+        y: {
+          ticks: { color: '#64748b', font: { family: 'IBM Plex Mono', size: 11 }, callback: v => v + '%' },
+          grid: { color: 'rgba(255,255,255,0.04)' }, min: 0, max: 55
+        }
+      }
+    }
+  });
+
+  // Gap chart
+  const gaps = subtotals.map(d => d.old - d.young);
+  const ctx2 = document.getElementById('gapChart').getContext('2d');
+  gapChart = new Chart(ctx2, {
+    type: 'bar',
+    data: {
+      labels: overviewLabels,
+      datasets: [{
+        label: '노후주택비율 - 청년인구비율',
+        data: gaps,
+        backgroundColor: gaps.map(g => g > 0 ? 'rgba(249,115,22,0.75)' : 'rgba(34,211,238,0.75)'),
+        borderColor: gaps.map(g => g > 0 ? '#f97316' : '#22d3ee'),
+        borderWidth: 1,
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#111827', borderColor: '#243050', borderWidth: 1,
+          titleColor: '#e2e8f0', bodyColor: '#94a3b8', padding: 12,
+          callbacks: {
+            label: ctx => {
+              const v = ctx.parsed.y;
+              return ` ${v > 0 ? '노후화 우세' : '청년 집중'}: ${v > 0 ? '+' : ''}${v.toFixed(1)}%p`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#64748b', font: { family: 'Noto Sans KR', size: 11 } }, grid: { color: 'rgba(255,255,255,0.04)' } },
+        y: {
+          ticks: { color: '#64748b', font: { family: 'IBM Plex Mono', size: 11 }, callback: v => (v > 0 ? '+' : '') + v + '%p' },
+          grid: { color: 'rgba(255,255,255,0.04)' }
+        }
+      }
+    }
+  });
+}
+
+renderOverview();
+</script>
+</body>
+</html>
